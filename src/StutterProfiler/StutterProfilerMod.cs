@@ -13,7 +13,11 @@ namespace StutterProfiler
         // a frame this long is the game waiting on something (a load, a hang), not a stutter
         private const double MaxFrameMs = 10000;
 
+        // inside a quiet window a spike is still reported when one mod used at least this much of the frame
+        private const double ModHitchMs = 5;
+
         private bool started;
+        private bool wasPaused;
         private bool running;
         private bool needScan;
         private bool scanned;
@@ -30,15 +34,24 @@ namespace StutterProfiler
             Settings.OnLoad();
         }
 
-        public override void OnSceneWasLoaded(int buildIndex, string sceneName) => skipFrames = 60;
+        public override void OnSceneWasLoaded(int buildIndex, string sceneName)
+        {
+            skipFrames = 60;
+            SceneQuiet.Mark();
+        }
 
-        public override void OnSceneWasUnloaded(int buildIndex, string sceneName) => skipFrames = 60;
+        public override void OnSceneWasUnloaded(int buildIndex, string sceneName)
+        {
+            skipFrames = 60;
+            SceneQuiet.Mark();
+        }
 
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
         {
             // mods often patch late or register components on a new scene, pick those up too
             needScan = true;
             skipFrames = 60;
+            SceneQuiet.Mark();
         }
 
         private void Start()
@@ -47,6 +60,7 @@ namespace StutterProfiler
             Profiler.MainThread = Environment.CurrentManagedThreadId;
             Report.Open();
             Instrumenter.Init(HarmonyInstance);
+            SceneQuiet.Patch(HarmonyInstance);
             try { il2cppGcCount = Il2CppSystem.GC.CollectionCount(0); }
             catch (Exception e) { Report.Line($"IL2CPP GC count not available ({e.Message}), only .NET collections are reported."); }
             needScan = true;
@@ -121,18 +135,35 @@ namespace StutterProfiler
                 il2cppGcCount = c;
             }
 
+            // leaving the pause also starts a quiet window, whichever way the game got out of it
+            bool paused = GameManager.m_IsPaused;
+            if (wasPaused && !paused)
+                SceneQuiet.Unpaused();
+            wasPaused = paused;
+
             bool tooLong = ms > MaxFrameMs;
+            bool quiet = SceneQuiet.Active || Il2Cpp.SceneManager.IsLoading();
             if (tooLong)
             {
                 // not logged as a spike, and its timings stay out of the summary totals
                 if (scanned && !IsLoading())
                     Report.Line($"Ignored a {ms / 1000:F1} s frame (over {MaxFrameMs / 1000:F0} s, so not counted as a stutter).");
                 Profiler.DiscardFrame();
+                // a frame this long is usually a pause or a load, the frames after it are noisy too
+                SceneQuiet.Unpaused();
+            }
+            // around a scene change, save, load or unpause the game stalls on purpose. Only game time is
+            // ignored there: when one mod used a real share of the frame it is still handled as a spike
+            else if (quiet && Report.BiggestModMs() < ModHitchMs)
+            {
+                Profiler.DiscardFrame();
+                if (skipFrames > 0)
+                    skipFrames--;
             }
             else if (skipFrames > 0)
                 skipFrames--;
             // nothing is hooked until the first scan, so earlier frames couldn't be blamed on anything
-            else if (scanned && (ms > s.logThresholdMs || ms >= s.alertThresholdMs && s.alertsEnabled) && !IsLoading())
+            else if (scanned && (ms > s.logThresholdMs || ms >= s.alertThresholdMs && s.alertsEnabled) && Application.isFocused)
             {
                 if (ms > s.logThresholdMs)
                     Report.Spike(frame, gc, il2cppGc, s.topN);

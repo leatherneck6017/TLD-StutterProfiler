@@ -13,7 +13,7 @@ Stutter Profiler is a diagnostic mod for The Long Dark. It times every other mod
 - **IN-GAME ALERTS**: a message on the HUD, like `STUTTER: 142 MS - SOME MOD (ONUPDATE)`, naming the biggest culprit, or `GAME` if mods weren't to blame. It has a cooldown so a burst of stutters shows one message.
 - Writes a **SPIKE** line to the MelonLoader log and to its own log file for every frame over the log threshold (25 ms by default).
 - Reports .NET and IL2CPP garbage collections that happened during a spike.
-- Ignores loading screens, scene changes, frames while the game window isn't focused, and frames over 10 seconds.
+- Ignores game-only stalls around loading screens, scene changes, saves and unpausing, frames while the game window isn't focused, and frames over 10 seconds.
 - Writes a summary of total time per mod every 60 seconds and again when you quit.
 - All settings are on the MOD SETTINGS page.
 
@@ -124,7 +124,7 @@ Top hooks:
 - Transpilers can't be timed, because their code is merged into the game's method.
 - If timing a particular mod causes a problem, add its name to `skippedMods` in `Mods\StutterProfiler\StutterProfiler.json` (see Settings). Those mods are left untimed and noted in the log.
 - Very small patch methods can be inlined by the runtime and then aren't timed. They're too small to cause a stutter anyway.
-- Frames during loading screens, for 60 frames after a scene change, and while the game window isn't focused are ignored.
+- Quiet windows: for 5 seconds after a scene change, while the game saves, switches scenes or loads, for 2 seconds after leaving the pause menu, and after an ignored long frame, the game stalls on purpose (a scene change plus a save can take half a second or more). Spikes that are all game time are skipped there: no spike line, no alert, and they aren't counted in the summary totals. If one mod used 5 ms or more of the frame, it is still logged and alerted as normal, so mod hitches right after unpausing aren't hidden. Frames while the game window isn't focused are ignored too.
 - A frame over 10 seconds is the game waiting on something, not a stutter. It is skipped (no spike line, no alert, not in the summary totals) and gets a one-line `Ignored a ... s frame` note in the log.
 
 ## Requirements

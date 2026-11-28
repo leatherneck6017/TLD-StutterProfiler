@@ -10,6 +10,7 @@ namespace StutterProfiler
         private static StreamWriter file;
         private static readonly StringBuilder sb = new(512);
         private static readonly List<Hook> sorted = new(256);
+        private static readonly Dictionary<string, long> perModFrame = new();
         private static long started;
         private static int spikes;
         private static int gcSpikes;
@@ -56,6 +57,22 @@ namespace StutterProfiler
                     top = h;
             }
             return top;
+        }
+
+        // time of the mod that used the most of this frame, all of its hooks added together
+        internal static double BiggestModMs()
+        {
+            perModFrame.Clear();
+            long best = 0;
+            foreach (var h in Profiler.Touched)
+            {
+                perModFrame.TryGetValue(h.Mod, out long t);
+                t += h.FrameTicks;
+                perModFrame[h.Mod] = t;
+                if (t > best)
+                    best = t;
+            }
+            return Ms(best);
         }
 
         internal static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
