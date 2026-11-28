@@ -1,0 +1,241 @@
+using System.Reflection;
+using System.Text;
+using ModSettings;
+
+namespace StutterProfiler
+{
+    internal sealed class StutterProfilerSettings : JsonModSettings
+    {
+        public StutterProfilerSettings()
+            : base(Path.Combine("StutterProfiler", "StutterProfiler.json"))
+        {
+        }
+
+        [Section("General")]
+
+        [Name("Enabled")]
+        [Description("Turns the profiler on or off. While off it times nothing and logs nothing.")]
+        public bool enabled = true;
+
+        [Section("In-Game Alerts")]
+
+        [Name("In-Game Alerts")]
+        [Description("Shows a short message on screen naming the likely cause when a big stutter happens. Turn this off to only use the log.")]
+        public bool alertsEnabled = true;
+
+        [Name("Alert Threshold")]
+        [Description("A frame at least this long (in milliseconds) shows an alert. A normal frame at 60 FPS is about 17 ms.")]
+        [Slider(25f, 500f, 20, NumberFormat = "{0,3:D} MS")]
+        public int alertThresholdMs = 50;
+
+        [Name("Alert Cooldown")]
+        [Description("Minimum number of seconds between alerts, so a burst of stutters only shows one message.")]
+        [Slider(5f, 60f, 12, NumberFormat = "{0,2:D} S")]
+        public int alertCooldownSeconds = 10;
+
+        [Section("Log")]
+
+        [Name("Log Threshold")]
+        [Description("A frame at least this long (in milliseconds) writes a SPIKE line to the MelonLoader log and the Stutter Profiler log file.")]
+        [Slider(10f, 100f, 19, NumberFormat = "{0,3:D} MS")]
+        public int logThresholdMs = 25;
+
+        [Name("Top N")]
+        [Description("How many of the biggest time users each SPIKE line lists.")]
+        [Slider(1f, 10f, 10, NumberFormat = "{0,2:D}")]
+        public int topN = 5;
+
+        [Name("Summary Interval")]
+        [Description("Seconds between summaries of total time per mod. 0 only writes the summary when you quit the game.")]
+        [Slider(0f, 300f, 11, NumberFormat = "{0,3:D} S")]
+        public int summaryIntervalSeconds = 60;
+
+        [Section("Advanced")]
+
+        [Name("Instrument Harmony Patches")]
+        [Description("Also times the Harmony patches other mods install, not just their update methods. Switching this off only takes full effect after a restart.")]
+        public bool instrumentPatches = true;
+
+        // not a menu field: ModSettings has no text box. Lives in this same JSON file as skippedMods.
+        internal string skippedMods = "";
+
+        internal string JsonPath => jsonPath;
+
+        protected override void OnChange(FieldInfo field, object oldValue, object newValue)
+        {
+            if (field.Name == nameof(summaryIntervalSeconds))
+                StutterProfilerMod.SummaryIntervalChanged();
+        }
+
+        protected override void OnConfirm()
+        {
+            base.OnConfirm();
+            SkipList.Write(jsonPath, skippedMods);
+        }
+    }
+
+    internal static class Settings
+    {
+        internal static StutterProfilerSettings settings;
+
+        internal static void OnLoad()
+        {
+            settings = new StutterProfilerSettings();
+            SkipList.Load(settings.JsonPath);
+            SkipList.Write(settings.JsonPath, settings.skippedMods);
+            settings.AddToModSettings("Stutter Profiler");
+        }
+    }
+
+    // comma-separated list of mod names the profiler should leave alone
+    internal static class SkipList
+    {
+        private static readonly HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> noted = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> missing = new(StringComparer.OrdinalIgnoreCase);
+
+        internal static IEnumerable<string> Names => names;
+        internal static bool Contains(string name) => name != null && names.Contains(name);
+
+        internal static void Note(string mod)
+        {
+            if (noted.Add(mod))
+                Report.Line($"Not timing {mod} (listed in skippedMods).");
+        }
+
+        internal static void NoteMissing(IEnumerable<string> loaded)
+        {
+            var have = new HashSet<string>(loaded, StringComparer.OrdinalIgnoreCase);
+            foreach (var name in names)
+            {
+                if (!have.Contains(name) && missing.Add(name))
+                    Report.Line($"skippedMods lists \"{name}\", but no loaded mod has that name.");
+            }
+        }
+
+        internal static void Load(string path)
+        {
+            names.Clear();
+            string raw = Read(path);
+            if (Settings.settings != null)
+                Settings.settings.skippedMods = raw;
+            foreach (var part in raw.Split(','))
+            {
+                string n = part.Trim();
+                if (n.Length > 0)
+                    names.Add(n);
+            }
+        }
+
+        internal static void Write(string path, string value)
+        {
+            if (!File.Exists(path))
+                return;
+            string json = File.ReadAllText(path);
+            string entry = "\"skippedMods\": " + Quote(value ?? "");
+            int key = IndexOfKey(json, "skippedMods");
+            if (key >= 0)
+            {
+                int colon = json.IndexOf(':', key);
+                int start = SkipSpace(json, colon + 1);
+                int end = EndOfJsonString(json, start);
+                if (end < 0)
+                    return;
+                json = json.Substring(0, start) + Quote(value ?? "") + json.Substring(end);
+            }
+            else
+            {
+                int close = json.LastIndexOf('}');
+                if (close < 0)
+                    return;
+                string before = json.Substring(0, close).TrimEnd();
+                string after = json.Substring(close);
+                if (!before.EndsWith(','))
+                    before += ",";
+                json = before + "\n\t" + entry + "\n" + after;
+            }
+            File.WriteAllText(path, json);
+        }
+
+        private static string Read(string path)
+        {
+            if (!File.Exists(path))
+                return "";
+            string json = File.ReadAllText(path);
+            int key = IndexOfKey(json, "skippedMods");
+            if (key < 0)
+                return "";
+            int colon = json.IndexOf(':', key);
+            int start = SkipSpace(json, colon + 1);
+            int end = EndOfJsonString(json, start);
+            return start >= 0 && end > start ? Unquote(json.Substring(start, end - start)) : "";
+        }
+
+        private static int IndexOfKey(string json, string key)
+        {
+            string token = "\"" + key + "\"";
+            int i = 0;
+            while ((i = json.IndexOf(token, i, StringComparison.Ordinal)) >= 0)
+            {
+                int after = SkipSpace(json, i + token.Length);
+                if (after < json.Length && json[after] == ':')
+                    return i;
+                i += token.Length;
+            }
+            return -1;
+        }
+
+        private static int SkipSpace(string s, int i)
+        {
+            while (i < s.Length && char.IsWhiteSpace(s[i]))
+                i++;
+            return i;
+        }
+
+        // start points at the opening quote; returns the index just past the closing quote, or -1
+        private static int EndOfJsonString(string s, int start)
+        {
+            if (start >= s.Length || s[start] != '"')
+                return -1;
+            for (int i = start + 1; i < s.Length; i++)
+            {
+                if (s[i] == '\\')
+                {
+                    i++;
+                    continue;
+                }
+                if (s[i] == '"')
+                    return i + 1;
+            }
+            return -1;
+        }
+
+        private static string Quote(string value)
+        {
+            var sb = new StringBuilder(value.Length + 2);
+            sb.Append('"');
+            foreach (char c in value)
+            {
+                if (c == '"' || c == '\\')
+                    sb.Append('\\');
+                sb.Append(c);
+            }
+            return sb.Append('"').ToString();
+        }
+
+        private static string Unquote(string quoted)
+        {
+            if (quoted.Length < 2 || quoted[0] != '"')
+                return quoted;
+            var sb = new StringBuilder(quoted.Length);
+            for (int i = 1; i < quoted.Length - 1; i++)
+            {
+                if (quoted[i] == '\\' && i + 1 < quoted.Length - 1)
+                    sb.Append(quoted[++i]);
+                else
+                    sb.Append(quoted[i]);
+            }
+            return sb.ToString();
+        }
+    }
+}

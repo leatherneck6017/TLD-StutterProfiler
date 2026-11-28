@@ -1,0 +1,16 @@
+﻿<Project>
+	<Target Name="PostBuild" AfterTargets="PostBuildEvent">
+		<!-- 1. Force close TLD and Unity Crash Handler -->
+		<Exec Command="taskkill /F /IM &quot;tld.exe&quot; /T 2&gt;nul &amp; taskkill /F /IM &quot;UnityCrashHandler64.exe&quot; /T 2&gt;nul &amp; exit /b 0" />
+
+		<!-- 2. Actively wait until tld.exe is completely gone from memory -->
+		<Exec Command="powershell -NoProfile -Command &quot;while (Get-Process -Name 'tld' -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }&quot;" />
+
+		<!-- 3. Copy the DLL and manifest.json into the mod's subfolder (Mods\StutterProfiler\) with built-in MSBuild retries (waits 500ms up to 10 times if Defender is scanning).
+		        MelonLoader 0.7.2 only loads a subfolder mod when manifest.json sits next to the DLL. -->
+		<Copy SourceFiles="$(TargetPath);$(TargetDir)manifest.json" DestinationFolder="$(TLDPath)\Mods\$(AssemblyName)\" Retries="10" RetryDelayMilliseconds="500" />
+
+		<!-- 4. Relaunch via Steam -->
+		<Exec Command="start &quot;&quot; &quot;steam://rungameid/305620&quot;" />
+	</Target>
+</Project>
