@@ -1,5 +1,5 @@
 ﻿<Project>
-	<Target Name="PostBuild" AfterTargets="PostBuildEvent">
+	<Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(OS)' == 'Windows_NT'">
 		<!-- 1. Force close TLD and Unity Crash Handler -->
 		<Exec Command="taskkill /F /IM &quot;tld.exe&quot; /T 2&gt;nul &amp; taskkill /F /IM &quot;UnityCrashHandler64.exe&quot; /T 2&gt;nul &amp; exit /b 0" />
 

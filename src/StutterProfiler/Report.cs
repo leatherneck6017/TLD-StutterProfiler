@@ -14,6 +14,13 @@ namespace StutterProfiler
         private static long started;
         private static int spikes;
         private static int gcSpikes;
+        private static int windowSpikes;
+        private static int windowGcSpikes;
+        private static int windowGc;
+        private static bool windowIl2cppGc;
+        private static long windowWorstFrame;
+        private static long windowWorstModTicks;
+        private static readonly Dictionary<Hook, long> windowHookMax = new();
 
         internal static void Open()
         {
@@ -42,6 +49,12 @@ namespace StutterProfiler
         internal static void Line(string text)
         {
             MelonLogger.Msg(text);
+            FileLine(text);
+        }
+
+        // already printed to the Melon log by the caller
+        internal static void FileLine(string text)
+        {
             file?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] {text}");
         }
 
@@ -93,7 +106,77 @@ namespace StutterProfiler
             sorted.Sort((a, b) => b.FrameTicks.CompareTo(a.FrameTicks));
 
             sb.Clear();
-            sb.Append($"SPIKE {Ms(frameTicks):F1} ms | mods {Ms(modTicks):F1} ms, game {Ms(frameTicks - modTicks):F1} ms | GC ");
+            sb.Append("SPIKE");
+            AppendBreakdown(sb, frameTicks, modTicks, gc, il2cppGc);
+            int n = Math.Min(topN, sorted.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var h = sorted[i];
+                h.Spikes++;
+                sb.Append(i == 0 ? " " : ", ").Append($"{h.Mod}: {h.Label} {Ms(h.FrameTicks):F1}");
+            }
+            if (n == 0)
+                sb.Append(" no mod code ran");
+            // every spike still goes to the UserData file; the Melon log only gets the window summary
+            FileLine(sb.ToString());
+
+            windowSpikes++;
+            if (gc > 0 || il2cppGc)
+                windowGcSpikes++;
+            if (frameTicks > windowWorstFrame)
+            {
+                windowWorstFrame = frameTicks;
+                windowWorstModTicks = modTicks;
+            }
+            if (gc > windowGc)
+                windowGc = gc;
+            windowIl2cppGc |= il2cppGc;
+            foreach (var h in Profiler.Touched)
+            {
+                windowHookMax.TryGetValue(h, out long t);
+                if (h.FrameTicks > t)
+                    windowHookMax[h] = h.FrameTicks;
+            }
+        }
+
+        // one Melon log line for the window, same shape as a SPIKE line, skipped if nothing happened
+        internal static void FlushSpikeWindow(int topN)
+        {
+            if (windowSpikes == 0)
+                return;
+
+            sb.Clear();
+            sb.Append("SPIKES ").Append(windowSpikes);
+            if (windowGcSpikes > 0)
+                sb.Append(" (").Append(windowGcSpikes).Append(" with a GC)");
+            sb.Append(", worst");
+            AppendBreakdown(sb, windowWorstFrame, windowWorstModTicks, windowGc, windowIl2cppGc);
+            sorted.Clear();
+            foreach (var h in windowHookMax.Keys)
+                sorted.Add(h);
+            sorted.Sort((a, b) => windowHookMax[b].CompareTo(windowHookMax[a]));
+            int n = Math.Min(topN, sorted.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var h = sorted[i];
+                sb.Append(i == 0 ? " " : ", ").Append($"{h.Mod}: {h.Label} {Ms(windowHookMax[h]):F1}");
+            }
+            if (n == 0)
+                sb.Append(" no mod code ran");
+            Line(sb.ToString());
+
+            windowSpikes = 0;
+            windowGcSpikes = 0;
+            windowGc = 0;
+            windowIl2cppGc = false;
+            windowWorstFrame = 0;
+            windowWorstModTicks = 0;
+            windowHookMax.Clear();
+        }
+
+        private static void AppendBreakdown(StringBuilder sb, long frameTicks, long modTicks, int gc, bool il2cppGc)
+        {
+            sb.Append($" {Ms(frameTicks):F1} ms | mods {Ms(modTicks):F1} ms, game {Ms(frameTicks - modTicks):F1} ms | GC ");
             if (gc == 0 && !il2cppGc)
                 sb.Append("none");
             else
@@ -104,17 +187,6 @@ namespace StutterProfiler
                     sb.Append(gc > 0 ? " + IL2CPP" : "IL2CPP");
             }
             sb.Append(" |");
-
-            int n = Math.Min(topN, sorted.Count);
-            for (int i = 0; i < n; i++)
-            {
-                var h = sorted[i];
-                h.Spikes++;
-                sb.Append(i == 0 ? " " : ", ").Append($"{h.Mod}: {h.Label} {Ms(h.FrameTicks):F1}");
-            }
-            if (n == 0)
-                sb.Append(" no mod code ran");
-            Line(sb.ToString());
         }
 
         internal static void Summary(bool final)
@@ -133,13 +205,22 @@ namespace StutterProfiler
             }
             sorted.Sort((a, b) => b.TotalTicks.CompareTo(a.TotalTicks));
 
-            Line($"===== {(final ? "FINAL SUMMARY" : "SUMMARY")} after {secs / 60:F1} min: {spikes} spikes ({gcSpikes} with a GC) =====");
-            Line("Per mod (total ms, ms per minute, worst single frame, spike top-list hits):");
+            // periodic session totals stay in the UserData file so they don't add Melon log noise
+            void Out(string text)
+            {
+                if (final)
+                    Line(text);
+                else
+                    FileLine(text);
+            }
+
+            Out($"===== {(final ? "FINAL SUMMARY" : "SUMMARY")} after {secs / 60:F1} min: {spikes} spikes ({gcSpikes} with a GC) =====");
+            Out("Per mod (total ms, ms per minute, worst single frame, spike top-list hits):");
             foreach (var (mod, m) in perMod.OrderByDescending(p => p.Value.ticks).Take(15))
-                Line($"  {mod}: {Ms(m.ticks):F0} ms total, {Ms(m.ticks) / (secs / 60):F1} ms/min, worst {Ms(m.max):F1} ms, {m.spikes} top-list hits");
-            Line("Top hooks:");
+                Out($"  {mod}: {Ms(m.ticks):F0} ms total, {Ms(m.ticks) / (secs / 60):F1} ms/min, worst {Ms(m.max):F1} ms, {m.spikes} top-list hits");
+            Out("Top hooks:");
             foreach (var h in sorted.Take(15))
-                Line($"  {h.Mod}: {h.Label} {Ms(h.TotalTicks):F0} ms total, worst {Ms(h.MaxTicks):F1} ms, {h.Spikes} top-list hits");
+                Out($"  {h.Mod}: {h.Label} {Ms(h.TotalTicks):F0} ms total, worst {Ms(h.MaxTicks):F1} ms, {h.Spikes} top-list hits");
         }
     }
 }

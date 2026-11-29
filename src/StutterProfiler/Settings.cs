@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using MelonLoader;
 using ModSettings;
 
 namespace StutterProfiler
@@ -16,6 +17,10 @@ namespace StutterProfiler
         [Name("Enabled")]
         [Description("Turns the profiler on or off. While off it times nothing and logs nothing.")]
         public bool enabled = true;
+
+        [Name("Load Timing")]
+        [Description("Times mods during startup, the main menu and save load, then writes a summary once you're in game. Takes effect on the next game start.")]
+        public bool loadTiming = true;
 
         [Section("In-Game Alerts")]
 
@@ -36,7 +41,7 @@ namespace StutterProfiler
         [Section("Log")]
 
         [Name("Log Threshold")]
-        [Description("A frame at least this long (in milliseconds) writes a SPIKE line to the MelonLoader log and the Stutter Profiler log file.")]
+        [Description("A frame at least this long (in milliseconds) writes a SPIKE line to the Stutter Profiler log file.")]
         [Slider(10f, 100f, 19, NumberFormat = "{0,3:D} MS")]
         public int logThresholdMs = 25;
 
@@ -71,6 +76,7 @@ namespace StutterProfiler
         {
             base.OnConfirm();
             SkipList.Write(jsonPath, skippedMods);
+            Prefs.SyncLoadTiming(loadTiming);
         }
     }
 
@@ -84,6 +90,37 @@ namespace StutterProfiler
             SkipList.Load(settings.JsonPath);
             SkipList.Write(settings.JsonPath, settings.skippedMods);
             settings.AddToModSettings("Stutter Profiler");
+            Prefs.SyncLoadTiming(settings.loadTiming);
+        }
+    }
+
+    // Load timing has to be readable in OnEarlyInitializeMelon, before the Mod Settings page exists.
+    // SaveToFile is called immediately so the entry is in MelonPreferences.cfg even if the game is killed later.
+    internal static class Prefs
+    {
+        private static MelonPreferences_Entry<bool> loadTiming;
+        private static MelonPreferences_Entry<int> spikeLogInterval;
+
+        internal static bool HasLoadTiming => loadTiming != null;
+        internal static bool LoadTiming => loadTiming != null && loadTiming.Value;
+        internal static int SpikeLogInterval => spikeLogInterval != null ? Math.Max(0, spikeLogInterval.Value) : 60;
+
+        internal static bool LoadEarly()
+        {
+            var cat = MelonPreferences.CreateCategory("StutterProfiler", "Stutter Profiler");
+            loadTiming = cat.CreateEntry("LoadTiming", true, "Load Timing", "Times mods during startup, the main menu and save load, then writes a summary once you're in game. Takes effect on the next game start.");
+            spikeLogInterval = cat.CreateEntry("SpikeLogInterval", 60, "Spike Log Interval",
+                "Seconds between MelonLoader log summaries of spikes. Each spike is still written to the StutterProfiler log file. 0 never prints a spike summary to the Melon log.");
+            cat.SaveToFile(false);
+            return loadTiming.Value;
+        }
+
+        internal static void SyncLoadTiming(bool value)
+        {
+            if (loadTiming == null || loadTiming.Value == value)
+                return;
+            loadTiming.Value = value;
+            loadTiming.Category.SaveToFile(false);
         }
     }
 

@@ -14,14 +14,20 @@ namespace StutterProfiler
         private static readonly Dictionary<Assembly, string> modNames = new();
 
         internal static int Failures;
+        private static readonly HashSet<IntPtr> deferred = new();
         private static readonly HashSet<Assembly> skippedAssemblies = new();
 
         private static HarmonyLib.Harmony harmony;
         private static HarmonyMethod prefix;
         private static HarmonyMethod finalizer;
 
+        internal static bool Inited => harmony != null;
+        internal static int Deferred => deferred.Count;
+
         internal static void Init(HarmonyLib.Harmony instance)
         {
+            if (harmony != null)
+                return;
             harmony = instance;
             prefix = new HarmonyMethod(AccessTools.Method(typeof(Profiler), nameof(Profiler.Prefix)), Priority.First);
             finalizer = new HarmonyMethod(AccessTools.Method(typeof(Profiler), nameof(Profiler.Finalizer)), Priority.Last);
@@ -32,7 +38,10 @@ namespace StutterProfiler
         {
             int before = done.Count;
             var self = typeof(Instrumenter).Assembly;
-            SkipList.Load(Settings.settings.JsonPath);
+            string json = Settings.settings != null
+                ? Settings.settings.JsonPath
+                : Path.Combine(MelonLoader.Utils.MelonEnvironment.ModsDirectory, "StutterProfiler", "StutterProfiler.json");
+            SkipList.Load(json);
 
             var loaded = new List<string>();
             foreach (var melon in MelonBase.RegisteredMelons)
@@ -136,12 +145,27 @@ namespace StutterProfiler
             return name == "MelonLoader" || name == "0Harmony" || name.StartsWith("Il2CppInterop") || name.StartsWith("MonoMod");
         }
 
+        // Harmony.Patch can run a type's static constructor. During startup that happens
+        // before the game is ready, which is what broke ExtraGraphicsSettings. Those
+        // methods are left for the scan after a save is loaded.
+        private static bool ShouldDefer(MethodBase m)
+        {
+            return LoadTiming.DeferCctors && m.DeclaringType?.TypeInitializer != null;
+        }
+
         private static void Wrap(MethodBase m, string mod, string label)
         {
-            // keyed by handle, the same method can come back as different MethodInfo objects
             var key = m.MethodHandle.Value;
+            if (ShouldDefer(m))
+            {
+                if (deferred.Add(key) && warned.Add("cctor " + mod))
+                    MelonLogger.Msg($"Deferring {mod} methods in classes with a static constructor until a save is loaded (e.g. {m.DeclaringType.Name}.{m.Name}).");
+                return;
+            }
+            // keyed by handle, the same method can come back as different MethodInfo objects
             if (!done.Add(key))
                 return;
+            deferred.Remove(key);
             try
             {
                 Profiler.Hooks[key] = new Hook { Mod = mod, Label = label };

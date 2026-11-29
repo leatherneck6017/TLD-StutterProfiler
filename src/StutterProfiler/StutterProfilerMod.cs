@@ -23,21 +23,32 @@ namespace StutterProfiler
         private bool scanned;
         private long frameStart;
         private long nextSummary;
+        private long nextSpikeLog;
         private int skipFrames;
         private readonly int[] gcCounts = new int[3];
         private int il2cppGcCount = -1;
         private readonly StringBuilder alert = new(96);
 
-        public override void OnInitializeMelon()
+        public override void OnEarlyInitializeMelon()
         {
             instance = this;
+            LoadTiming.CaptureProcessStart();
+            if (Prefs.LoadEarly())
+                LoadTiming.Start(HarmonyInstance);
+        }
+
+        public override void OnInitializeMelon()
+        {
             Settings.OnLoad();
+            if (LoadTiming.Active)
+                LoadTiming.PatchLoadMethods(HarmonyInstance);
         }
 
         public override void OnSceneWasLoaded(int buildIndex, string sceneName)
         {
             skipFrames = 60;
             SceneQuiet.Mark();
+            LoadTiming.OnSceneLoaded(sceneName);
         }
 
         public override void OnSceneWasUnloaded(int buildIndex, string sceneName)
@@ -52,6 +63,7 @@ namespace StutterProfiler
             needScan = true;
             skipFrames = 60;
             SceneQuiet.Mark();
+            LoadTiming.OnSceneInitialized(sceneName);
         }
 
         private void Start()
@@ -90,23 +102,39 @@ namespace StutterProfiler
             running = true;
             skipFrames = 60;
             SummaryIntervalChanged();
+            ScheduleSpikeLog();
             frameStart = Stopwatch.GetTimestamp();
         }
 
         public override void OnUpdate()
         {
+            if (LoadTiming.Active)
+            {
+                LoadTiming.Tick();
+                if (LoadTiming.Active)
+                {
+                    Profiler.DiscardFrame();
+                    frameStart = Stopwatch.GetTimestamp();
+                    return;
+                }
+            }
+            else
+                LoadTiming.MaybeLogMainMenu();
+
             var s = Settings.settings;
-            if (!s.enabled)
+            if (s == null || !s.enabled)
             {
                 if (running)
                 {
                     running = false;
                     Profiler.Active = false;
+                    Report.FlushSpikeWindow(s?.topN ?? 5);
                 }
                 return;
             }
             if (!started)
                 Start();
+
             if (!running)
             {
                 Resume();
@@ -176,6 +204,12 @@ namespace StutterProfiler
             if (needScan && skipFrames == 0 && !GameManager.IsMainMenuActive() && GameManager.HasPlayerObject() && !Il2Cpp.SceneManager.IsLoading())
                 Scan();
 
+            if (nextSpikeLog > 0 && now >= nextSpikeLog)
+            {
+                Report.FlushSpikeWindow(s.topN);
+                ScheduleSpikeLog();
+            }
+
             if (nextSummary > 0 && now >= nextSummary)
             {
                 Report.Summary(false);
@@ -210,10 +244,20 @@ namespace StutterProfiler
             instance.nextSummary = s > 0 ? Stopwatch.GetTimestamp() + s * Stopwatch.Frequency : 0;
         }
 
+        private static void ScheduleSpikeLog()
+        {
+            if (instance == null)
+                return;
+            int s = Prefs.SpikeLogInterval;
+            instance.nextSpikeLog = s > 0 ? Stopwatch.GetTimestamp() + s * Stopwatch.Frequency : 0;
+        }
+
         public override void OnApplicationQuit()
         {
+            LoadTiming.OnQuit();
             if (!started)
                 return;
+            Report.FlushSpikeWindow(Settings.settings != null ? Settings.settings.topN : 5);
             Report.Summary(true);
             Report.Close();
         }

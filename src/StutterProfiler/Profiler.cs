@@ -12,6 +12,9 @@ namespace StutterProfiler
         public long MaxTicks;
         public int Spikes;
         public bool Touched;
+        public long LoadTicks;
+        public long LoadMaxTicks;
+        public int LoadCalls;
     }
 
     internal static class Profiler
@@ -20,6 +23,8 @@ namespace StutterProfiler
 
         internal static readonly Dictionary<IntPtr, Hook> Hooks = new();
         internal static readonly List<Hook> Touched = new(256);
+        // init callbacks share one MelonBase method across every mod, so they're keyed by name
+        internal static readonly Dictionary<(string, string), Hook> NamedHooks = new();
         internal static int MainThread;
         internal static bool Active;
 
@@ -30,13 +35,41 @@ namespace StutterProfiler
 
         // Harmony prefix/finalizer pair put on every instrumented method.
         // The finalizer runs even if the method throws, so the stack can't get out of step.
+        internal static bool Recording => Active || LoadTiming.Active;
+
+        internal static Hook Named(string mod, string label)
+        {
+            var key = (mod, label);
+            if (!NamedHooks.TryGetValue(key, out var hook))
+            {
+                hook = new Hook { Mod = mod, Label = label };
+                NamedHooks[key] = hook;
+            }
+            return hook;
+        }
+
+        internal static IEnumerable<Hook> AllHooks()
+        {
+            foreach (var h in Hooks.Values)
+                yield return h;
+            foreach (var h in NamedHooks.Values)
+                yield return h;
+        }
+
         internal static void Prefix(MethodBase __originalMethod)
         {
-            if (!Active || Environment.CurrentManagedThreadId != MainThread)
+            if (!Recording || Environment.CurrentManagedThreadId != MainThread)
                 return;
+            Hooks.TryGetValue(__originalMethod.MethodHandle.Value, out var hook);
+            Push(hook);
+        }
+
+        // used for melon init callbacks, where one method (LoaderInitialized) serves every mod
+        internal static void Push(Hook hook)
+        {
             if (depth < MaxDepth)
             {
-                Hooks.TryGetValue(__originalMethod.MethodHandle.Value, out stackHook[depth]);
+                stackHook[depth] = hook;
                 stackChild[depth] = 0;
                 stackStart[depth] = Stopwatch.GetTimestamp();
             }
@@ -59,11 +92,19 @@ namespace StutterProfiler
             var hook = stackHook[depth];
             if (hook == null)
                 return;
-            hook.FrameTicks += elapsed - stackChild[depth];
+            long exclusive = elapsed - stackChild[depth];
+            hook.FrameTicks += exclusive;
             if (!hook.Touched)
             {
                 hook.Touched = true;
                 Touched.Add(hook);
+            }
+            if (LoadTiming.Active)
+            {
+                hook.LoadTicks += exclusive;
+                hook.LoadCalls++;
+                if (exclusive > hook.LoadMaxTicks)
+                    hook.LoadMaxTicks = exclusive;
             }
         }
 
