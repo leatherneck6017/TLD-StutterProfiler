@@ -1,5 +1,8 @@
 # Stutter Profiler
 
+[![Total Downloads](https://img.shields.io/github/downloads/leatherneck6017/TLD-StutterProfiler/total.svg?label=total%20downloads)](https://github.com/leatherneck6017/TLD-StutterProfiler/releases)
+[![Latest Downloads](https://img.shields.io/github/downloads/leatherneck6017/TLD-StutterProfiler/latest/total.svg?label=latest%20downloads)](https://github.com/leatherneck6017/TLD-StutterProfiler/releases/latest)
+
 Running a big mod list and getting microstutters that have nothing to do with your FPS? Stutter Profiler is here to help!
 
 Stutter Profiler is a diagnostic mod for The Long Dark. It times every other mod's code each frame, and whenever a frame takes too long it tells you which mod used the time, or whether it was the game or a garbage collection instead. A short message appears on screen when a big stutter happens, and a detailed line goes to the log. It can also time your mods during startup, the main menu and save load, and tell you where a long load is going. Install it while you hunt down a hitch or a slow load, then take it back out.
