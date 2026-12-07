@@ -26,7 +26,7 @@ namespace StutterProfiler
 
         [Name("In-Game Alerts")]
         [Description("Shows a short message on screen naming the likely cause when a big stutter happens. Turn this off to only use the log.")]
-        public bool alertsEnabled = true;
+        public bool alertsEnabled = false;
 
         [Name("Alert Threshold")]
         [Description("A frame at least this long (in milliseconds) shows an alert. A normal frame at 60 FPS is about 17 ms.")]

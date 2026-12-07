@@ -13,7 +13,7 @@ Stutter Profiler is a diagnostic mod for The Long Dark. It times every other mod
 - Times the Update, LateUpdate, FixedUpdate and OnGUI methods of Unity components that mods add to the game.
 - Times the Harmony prefixes, postfixes and finalizers that other mods install, so a mod that hooks a busy game method shows up too.
 - Time is exclusive: if one mod's code calls into another mod's patch, each mod is only charged for its own part.
-- **IN-GAME ALERTS**: a message on the HUD, like `STUTTER: 142 MS - SOME MOD (ONUPDATE)`, naming the biggest culprit, or `GAME` if mods weren't to blame. It has a cooldown so a burst of stutters shows one message.
+- **IN-GAME ALERTS** (off by default): a message on the HUD, like `STUTTER: 142 MS - SOME MOD (ONUPDATE)`, naming the biggest culprit, or `GAME` if mods weren't to blame. It has a cooldown so a burst of stutters shows one message.
 - Writes a **SPIKE** line to its own log file for every frame over the log threshold (25 ms by default). About once a minute, the MelonLoader log gets one summary in the same format, covering the spikes in that window (or nothing, if there weren't any). Turn on **INSTANT LOG** and each of those SPIKE lines also goes to the MelonLoader log as it happens.
 - Reports .NET and IL2CPP garbage collections that happened during a spike.
 - Ignores game-only stalls around loading screens, scene changes, saves and unpausing, frames while the game window isn't focused, and frames over 10 seconds.
@@ -32,7 +32,7 @@ Settings are saved in `Mods/StutterProfiler/StutterProfiler.json`.
 | --- | --- | --- |
 | **ENABLED** | On | Master switch for stutter profiling. While off, frames aren't logged and alerts don't show. Load timing still runs if it's on. |
 | **LOAD TIMING** | On | Times mods during startup, the main menu and save load, then writes a summary once you're in game. Takes effect on the next game start. |
-| **IN-GAME ALERTS** | On | Shows the on-screen message. Turn off to use the log only. |
+| **IN-GAME ALERTS** | Off | Shows the on-screen message. Leave it off to use the log only. |
 | **ALERT THRESHOLD** | 50 MS | A frame at least this long shows an alert. |
 | **ALERT COOLDOWN** | 10 S | Minimum time between alerts. |
 | **LOG THRESHOLD** | 25 MS | A frame longer than this writes a SPIKE line to the Stutter Profiler log file. |
@@ -140,6 +140,16 @@ Top hooks:
 - **Spikes at a regular interval** (check the timestamps in the log file): something on a timer, like an autosave or a mod saving its data.
 - **Spikes only right after a scene change, loading a save, or alt-tabbing back**: these are ignored on purpose, so if you see them they were a little later than that.
 - **Stutter Profiler adds a little overhead of its own.** Each timed call costs a small fixed amount, so mods that patch methods called thousands of times a frame look slightly worse than they really are. Treat tiny numbers (under 1 ms) as noise. To check, switch ENABLED off and on and see if the game feels different.
+
+### Before You Report a Mod
+
+Stutter Profiler shows where the time went, not whose fault it is. Plenty of what it catches is normal, so please check a few things before you contact a mod author:
+
+- **One-off spikes are usually fine.** A lot of mods do some setup the first time a menu opens or right after a save loads. If it only happens once, it's probably not a bug.
+- **Look at the pattern, not one bad frame.** A mod that keeps showing up, with a high ms/min in the summary, is worth reporting. A single high `worst` usually isn't.
+- **A spike with a GC isn't always that mod's fault.** Garbage collection can land in whatever code happens to be running, so the mod at the top of that line may just have been unlucky.
+- **Confirm it.** Disable the mod, play the same way for a bit, and see if the stutter actually goes away.
+- **Be kind.** If you do report something, attach your Stutter Profiler log file and describe what you were doing. Mod authors make these in their free time, and a clear, friendly report is much more likely to get fixed.
 
 ## Reading the Load Summary
 
