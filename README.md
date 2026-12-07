@@ -22,6 +22,16 @@ Stutter Profiler is a diagnostic mod for The Long Dark. It times every other mod
 - **LOAD TIMING** (on by default) times mods from MelonLoader startup through the main menu and save load, then writes one ranked summary once you're in game. After that, stutter profiling takes over.
 - Most settings are on the MOD SETTINGS page. The Melon log spike-summary interval lives in MelonPreferences.
 
+## Before You Report a Mod
+
+Stutter Profiler shows where the time went, not whose fault it is. Plenty of what it catches is normal, so please check a few things before you contact a mod author:
+
+- **One-off spikes are usually fine.** A lot of mods do some setup the first time a menu opens or right after a save loads. If it only happens once, it's probably not a bug.
+- **Look at the pattern, not one bad frame.** A mod that keeps showing up, with a high ms/min in the summary, is worth reporting. A single high `worst` usually isn't.
+- **A spike with a GC isn't always that mod's fault.** Garbage collection can land in whatever code happens to be running, so the mod at the top of that line may just have been unlucky.
+- **Confirm it.** Disable the mod, play the same way for a bit, and see if the stutter actually goes away.
+- **Be kind.** If you do report something, attach your Stutter Profiler log file and describe what you were doing. Mod authors make these in their free time, and a clear, friendly report is much more likely to get fixed.
+
 ## Settings
 
 Everything is under OPTIONS > MOD SETTINGS > STUTTER PROFILER.
@@ -141,16 +151,6 @@ Top hooks:
 - **Spikes only right after a scene change, loading a save, or alt-tabbing back**: these are ignored on purpose, so if you see them they were a little later than that.
 - **Stutter Profiler adds a little overhead of its own.** Each timed call costs a small fixed amount, so mods that patch methods called thousands of times a frame look slightly worse than they really are. Treat tiny numbers (under 1 ms) as noise. To check, switch ENABLED off and on and see if the game feels different.
 
-### Before You Report a Mod
-
-Stutter Profiler shows where the time went, not whose fault it is. Plenty of what it catches is normal, so please check a few things before you contact a mod author:
-
-- **One-off spikes are usually fine.** A lot of mods do some setup the first time a menu opens or right after a save loads. If it only happens once, it's probably not a bug.
-- **Look at the pattern, not one bad frame.** A mod that keeps showing up, with a high ms/min in the summary, is worth reporting. A single high `worst` usually isn't.
-- **A spike with a GC isn't always that mod's fault.** Garbage collection can land in whatever code happens to be running, so the mod at the top of that line may just have been unlucky.
-- **Confirm it.** Disable the mod, play the same way for a bit, and see if the stutter actually goes away.
-- **Be kind.** If you do report something, attach your Stutter Profiler log file and describe what you were doing. Mod authors make these in their free time, and a clear, friendly report is much more likely to get fixed.
-
 ## Reading the Load Summary
 
 When the game first reaches the MAIN MENU, Stutter Profiler prints one line to the MelonLoader log (and to the load log file if LOAD TIMING is on), once per session:
@@ -223,8 +223,10 @@ A mod at the top of the method list with one huge call is usually a one-shot cos
 
 ## Installation
 
-1. Install MelonLoader v0.7.2 for The Long Dark if you have not already.
-2. Install ModSettings if you have not already.
+<details><summary>Instructions</summary>
+
+1. Install MelonLoader v0.7.2 for The Long Dark if you haven't already.
+2. Install ModSettings if you haven't already.
 3. Copy the `StutterProfiler` folder into your game's `Mods` folder (for example, `E:\SteamLibrary\steamapps\common\TheLongDark\Mods`), so it looks like this:
 
    ```
@@ -238,6 +240,8 @@ A mod at the top of the method list with one huge call is usually a one-shot cos
    MelonLoader only loads a mod in a subfolder when `manifest.json` is next to the DLL, so keep both files together.
 4. Launch the game. Load timing starts on its own. Once you're in a save, play until the stutters happen, then check the log.
 
+</details>
+
 ## Credits
 
 - Hinterland Studio for creating this amazing game
@@ -247,10 +251,14 @@ A mod at the top of the method list with one huge call is usually a one-shot cos
 
 ## Building from Source
 
+<details><summary>Instructions</summary>
+
 1. Clone or open the project in Visual Studio / .NET SDK targeting `net6.0`.
 2. Update `TLDPath` in `src/StutterProfiler/StutterProfiler.csproj` to point to your The Long Dark installation directory (currently set to `E:\SteamLibrary\steamapps\common\TheLongDark`).
 3. Build the project so references from `$(TLDPath)\MelonLoader\net6\*.dll` and `$(TLDPath)\MelonLoader\Il2CppAssemblies\*.dll` resolve, along with `$(TLDPath)\Mods\ModSettings.dll`.
 4. On a successful build, `BuildActions.targets` copies `StutterProfiler.dll` and `manifest.json` into `Mods\StutterProfiler\` automatically.
+
+</details>
 
 ## Issues
 
