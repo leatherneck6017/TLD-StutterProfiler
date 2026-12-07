@@ -117,8 +117,11 @@ namespace StutterProfiler
             }
             if (n == 0)
                 sb.Append(" no mod code ran");
-            // every spike still goes to the UserData file; the Melon log only gets the window summary
-            FileLine(sb.ToString());
+            // the UserData file always gets every spike; INSTANT LOG also sends it to the Melon log
+            if (Settings.settings != null && Settings.settings.instantLog)
+                Line(sb.ToString());
+            else
+                FileLine(sb.ToString());
 
             windowSpikes++;
             if (gc > 0 || il2cppGc)

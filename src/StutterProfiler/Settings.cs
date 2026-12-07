@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Reflection;
 using System.Text;
 using MelonLoader;
@@ -7,10 +9,8 @@ namespace StutterProfiler
 {
     internal sealed class StutterProfilerSettings : JsonModSettings
     {
-        public StutterProfilerSettings()
-            : base(Path.Combine("StutterProfiler", "StutterProfiler.json"))
-        {
-        }
+        // keep the json next to the dll in Mods/StutterProfiler instead of the Mods root
+        public StutterProfilerSettings() : base(Path.Combine("StutterProfiler", "StutterProfiler")) { }
 
         [Section("General")]
 
@@ -44,6 +44,10 @@ namespace StutterProfiler
         [Description("A frame at least this long (in milliseconds) writes a SPIKE line to the Stutter Profiler log file.")]
         [Slider(10f, 100f, 19, NumberFormat = "{0,3:D} MS")]
         public int logThresholdMs = 25;
+
+        [Name("Instant Log")]
+        [Description("When a frame exceeds the log threshold, also write a SPIKE line immediately to the MelonLoader log. The once-a-minute summary still runs.")]
+        public bool instantLog = false;
 
         [Name("Top N")]
         [Description("How many of the biggest time users each SPIKE line lists.")]
@@ -86,7 +90,24 @@ namespace StutterProfiler
 
         internal static void OnLoad()
         {
-            settings = new StutterProfilerSettings();
+            string dir = Path.Combine(MelonLoader.Utils.MelonEnvironment.ModsDirectory, "StutterProfiler");
+            string dest = Path.Combine(dir, "StutterProfiler.json");
+            string legacy = Path.Combine(MelonLoader.Utils.MelonEnvironment.ModsDirectory, "StutterProfiler.json");
+            Directory.CreateDirectory(dir);
+            // move an older Mods/StutterProfiler.json into the folder if we haven't already
+            if (File.Exists(legacy) && !File.Exists(dest))
+                File.Move(legacy, dest);
+            try
+            {
+                settings = new StutterProfilerSettings();
+            }
+            catch (Exception e)
+            {
+                // an unreadable json would leave us with no settings, so start fresh
+                MelonLogger.Warning("Couldn't read StutterProfiler.json, resetting to defaults: " + e.GetBaseException().Message);
+                File.Delete(dest);
+                settings = new StutterProfilerSettings();
+            }
             SkipList.Load(settings.JsonPath);
             SkipList.Write(settings.JsonPath, settings.skippedMods);
             settings.AddToModSettings("Stutter Profiler");

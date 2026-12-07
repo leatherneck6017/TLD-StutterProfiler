@@ -14,7 +14,7 @@ Stutter Profiler is a diagnostic mod for The Long Dark. It times every other mod
 - Times the Harmony prefixes, postfixes and finalizers that other mods install, so a mod that hooks a busy game method shows up too.
 - Time is exclusive: if one mod's code calls into another mod's patch, each mod is only charged for its own part.
 - **IN-GAME ALERTS**: a message on the HUD, like `STUTTER: 142 MS - SOME MOD (ONUPDATE)`, naming the biggest culprit, or `GAME` if mods weren't to blame. It has a cooldown so a burst of stutters shows one message.
-- Writes a **SPIKE** line to its own log file for every frame over the log threshold (25 ms by default). About once a minute, the MelonLoader log gets one summary in the same format, covering the spikes in that window (or nothing, if there weren't any).
+- Writes a **SPIKE** line to its own log file for every frame over the log threshold (25 ms by default). About once a minute, the MelonLoader log gets one summary in the same format, covering the spikes in that window (or nothing, if there weren't any). Turn on **INSTANT LOG** and each of those SPIKE lines also goes to the MelonLoader log as it happens.
 - Reports .NET and IL2CPP garbage collections that happened during a spike.
 - Ignores game-only stalls around loading screens, scene changes, saves and unpausing, frames while the game window isn't focused, and frames over 10 seconds.
 - Writes a summary of total time per mod to the Stutter Profiler log file every 60 seconds, and a final one to the MelonLoader log and the file when you quit.
@@ -26,6 +26,8 @@ Stutter Profiler is a diagnostic mod for The Long Dark. It times every other mod
 
 Everything is under OPTIONS > MOD SETTINGS > STUTTER PROFILER.
 
+Settings are saved in `Mods/StutterProfiler/StutterProfiler.json`.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **ENABLED** | On | Master switch for stutter profiling. While off, frames aren't logged and alerts don't show. Load timing still runs if it's on. |
@@ -34,6 +36,7 @@ Everything is under OPTIONS > MOD SETTINGS > STUTTER PROFILER.
 | **ALERT THRESHOLD** | 50 MS | A frame at least this long shows an alert. |
 | **ALERT COOLDOWN** | 10 S | Minimum time between alerts. |
 | **LOG THRESHOLD** | 25 MS | A frame longer than this writes a SPIKE line to the Stutter Profiler log file. |
+| **INSTANT LOG** | Off | When on, each frame over the log threshold also writes its SPIKE line immediately to the MelonLoader log, with the same detail as the Stutter Profiler log file. The once-a-minute Melon summary still runs. |
 | **TOP N** | 5 | How many of the biggest time users each SPIKE line lists. |
 | **SUMMARY INTERVAL** | 60 S | Time between per-mod summaries in the Stutter Profiler log file. 0 only writes that summary when you quit. |
 | **INSTRUMENT HARMONY PATCHES** | On | Also times other mods' Harmony patches. Switching it off only fully takes effect after a restart. |
@@ -48,11 +51,11 @@ ModSettings has no text box, so there is no **SKIPPED MODS** row on the page. To
 
 The name is not case sensitive. An empty string times every mod. The field is kept when you confirm other settings on the MOD SETTINGS page. Changes take full effect after a restart. Stutter Profiler logs a line for each skipped mod, and another if a name in the list doesn't match any loaded mod.
 
-LOAD TIMING is also written to `UserData\MelonPreferences.cfg` under `[StutterProfiler]`, because it has to be read before the MOD SETTINGS page exists. Confirming the page keeps the two in sync. The same section has `SpikeLogInterval` (default `60`): seconds between MelonLoader log summaries of spikes. Set it to `0` if you don't want those summaries in the Melon log. Per-spike lines still go to the Stutter Profiler log file either way. The prefs are saved as soon as the mod loads, so they are there even if you kill the game later.
+LOAD TIMING is also written to `UserData\MelonPreferences.cfg` under `[StutterProfiler]`, because it has to be read before the MOD SETTINGS page exists. Confirming the page keeps the two in sync. The same section has `SpikeLogInterval` (default `60`): seconds between MelonLoader log summaries of spikes. Set it to `0` if you don't want those summaries in the Melon log. Per-spike lines still go to the Stutter Profiler log file either way. **INSTANT LOG** is a separate MOD SETTINGS option (off by default) that also writes each SPIKE line to the Melon log as it happens, without changing SpikeLogInterval. The prefs are saved as soon as the mod loads, so they are there even if you kill the game later.
 
 ## Reading the Log
 
-Every spike is written to `UserData\StutterProfiler\log-<date>-<time>.txt` (one file per game launch, every line timestamped). The MelonLoader log (`MelonLoader\Latest.log`) only gets one summary about every SpikeLogInterval seconds (60 by default), in the same format as a SPIKE line, covering the spikes in that window. If there were no spikes, it prints nothing.
+Every spike is written to `UserData\StutterProfiler\log-<date>-<time>.txt` (one file per game launch, every line timestamped). The MelonLoader log (`MelonLoader\Latest.log`) only gets one summary about every SpikeLogInterval seconds (60 by default), in the same format as a SPIKE line, covering the spikes in that window. If there were no spikes, it prints nothing. With **INSTANT LOG** on, each SPIKE line also goes to the MelonLoader log as soon as it happens; the once-a-minute summary still runs.
 
 If LOAD TIMING is on, that work starts as soon as MelonLoader registers mods, including the main menu and save load. The stutter SPIKE lines still wait until you're in a save and the game has settled. Stutter Profiler tells you when stutter hooks are ready with a line like this:
 
@@ -64,7 +67,7 @@ That is how many mod methods it is now timing, and how many it couldn't hook. It
 
 ### A SPIKE line
 
-Each hitch still gets a line like this in the Stutter Profiler log file:
+Each hitch still gets a line like this in the Stutter Profiler log file (and in the MelonLoader log too, if INSTANT LOG is on):
 
 ```
 SPIKE 48.2 ms | mods 31.5 ms, game 16.7 ms | GC none | SomeMod: OnUpdate 22.4, OtherMod: postfix PlayerManager.Update 6.1, ThirdMod: prefix Panel_HUD.Update 1.9
