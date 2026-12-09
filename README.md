@@ -217,7 +217,7 @@ A mod at the top of the method list with one huge call is usually a one-shot cos
 
 ## Requirements
 
-- The Long Dark (tested on v2.60)
+- The Long Dark (tested on v2.61)
 - MelonLoader v0.7.2
 - ModSettings
 
