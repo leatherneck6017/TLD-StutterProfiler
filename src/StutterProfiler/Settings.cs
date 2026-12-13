@@ -105,7 +105,8 @@ namespace StutterProfiler
             {
                 // an unreadable json would leave us with no settings, so start fresh
                 MelonLogger.Warning("Couldn't read StutterProfiler.json, resetting to defaults: " + e.GetBaseException().Message);
-                File.Delete(dest);
+                if (File.Exists(dest))
+                    File.Delete(dest);
                 settings = new StutterProfilerSettings();
             }
             SkipList.Load(settings.JsonPath);
