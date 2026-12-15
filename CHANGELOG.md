@@ -2,7 +2,7 @@
 
 All notable changes to **Stutter Profiler** will be documented in this file.
 
-## [1.0.0] - 07-Dec-26
+## [1.0.0] - 14-Dec-26
 
 ### Added
 
